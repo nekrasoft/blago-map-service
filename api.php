@@ -1,6 +1,7 @@
 <?php
 session_start();
 header('Content-Type: application/json; charset=utf-8');
+require_once __DIR__ . '/trip_pickup.php';
 
 $configFile = __DIR__ . '/config.php';
 $legacyDataFile = __DIR__ . '/data/bunkers.json';
@@ -1201,7 +1202,10 @@ function ensureBunkerPickupSchema($pdo)
     foreach (['submission_key' => 'VARCHAR(36) NULL', 'submission_hash' => 'CHAR(64) NULL',
         'sheet_row' => 'TEXT NULL', 'sheets_status' => 'VARCHAR(20) NULL',
         'sheets_attempts' => 'INT UNSIGNED NOT NULL DEFAULT 0', 'sheets_next_attempt_at' => 'DATETIME NULL',
-        'sheets_delivery_token' => 'VARCHAR(36) NULL', 'sheets_error' => 'VARCHAR(255) NULL'] as $name => $definition) {
+        'sheets_delivery_token' => 'VARCHAR(36) NULL', 'sheets_error' => 'VARCHAR(255) NULL',
+        'report_type' => "VARCHAR(20) NOT NULL DEFAULT 'bunker'", 'trips_count' => 'INT UNSIGNED NULL',
+        'trip_volume_m3' => 'DECIMAL(12,2) NULL', 'district' => 'VARCHAR(255) NULL',
+        'address' => 'VARCHAR(500) NULL', 'cash_income' => 'DECIMAL(12,2) NULL'] as $name => $definition) {
         if (!columnExists($pdo, 'bunker_pickup_reports', $name)) {
             $pdo->exec("ALTER TABLE bunker_pickup_reports ADD COLUMN {$name} {$definition}");
         }
@@ -1211,6 +1215,9 @@ function ensureBunkerPickupSchema($pdo)
     }
     if (!indexExists($pdo, 'bunker_pickup_reports', 'idx_pickup_sheets_due')) {
         $pdo->exec('ALTER TABLE bunker_pickup_reports ADD INDEX idx_pickup_sheets_due (sheets_status, sheets_next_attempt_at, id)');
+    }
+    if (!indexExists($pdo, 'bunker_pickup_reports', 'idx_pickup_counterparty_type_district')) {
+        $pdo->exec('ALTER TABLE bunker_pickup_reports ADD INDEX idx_pickup_counterparty_type_district (counterparty_id, report_type, district)');
     }
     initDriverContactsTable($pdo);
     $ensured[$key] = true;
@@ -1930,6 +1937,26 @@ function findPickupSubmission($pdo, $key, $hash)
         'sheetQueued' => $report['sheets_status'] !== null];
 }
 
+function savePickupFiles($pdo, $reportId, $files)
+{
+    $fileStmt = $pdo->prepare(
+        'INSERT INTO bunker_pickup_files
+         (report_id, kind, file_token, file_name, content_type, file_size, file_sha256, file_data)
+         VALUES (:reportId, :kind, :fileToken, :fileName, :contentType, :fileSize, :sha256, :fileData)'
+    );
+    foreach ($files as $file) {
+        $fileStmt->bindValue(':reportId', $reportId, PDO::PARAM_INT);
+        $fileStmt->bindValue(':kind', $file['kind']);
+        $fileStmt->bindValue(':fileToken', $file['fileToken'] ?: null);
+        $fileStmt->bindValue(':fileName', $file['fileName']);
+        $fileStmt->bindValue(':contentType', $file['contentType']);
+        $fileStmt->bindValue(':fileSize', $file['fileSize'], PDO::PARAM_INT);
+        $fileStmt->bindValue(':sha256', $file['sha256']);
+        $fileStmt->bindValue(':fileData', $file['data'], PDO::PARAM_LOB);
+        $fileStmt->execute();
+    }
+}
+
 function createPickupReport($pdo, $payload, $files)
 {
     $submissionKey = $payload['submissionKey'] ?? null;
@@ -1947,6 +1974,13 @@ function createPickupReport($pdo, $payload, $files)
     if ($sheetRow !== null && ($submissionKey === null || !is_array($sheetRow) || !$sheetRow
         || strlen(json_encode($sheetRow)) > 16384)) {
         throw new InvalidArgumentException('Некорректная строка расчётной таблицы');
+    }
+    $reportType = $payload['reportType'] ?? 'bunker';
+    if ($reportType === 'trip') {
+        return createTripPickupReport($pdo, $payload, $files, $submissionKey, $submissionHash, $sheetRow);
+    }
+    if ($reportType !== 'bunker') {
+        throw new InvalidArgumentException('Некорректный тип отчёта');
     }
     $items = $payload['items'] ?? null;
     if (!is_array($items) || !$items || count($items) > 20) {
@@ -2097,22 +2131,7 @@ function createPickupReport($pdo, $payload, $files)
             ]);
         }
 
-        $fileStmt = $pdo->prepare(
-            'INSERT INTO bunker_pickup_files
-             (report_id, kind, file_token, file_name, content_type, file_size, file_sha256, file_data)
-             VALUES (:reportId, :kind, :fileToken, :fileName, :contentType, :fileSize, :sha256, :fileData)'
-        );
-        foreach ($files as $file) {
-            $fileStmt->bindValue(':reportId', $reportId, PDO::PARAM_INT);
-            $fileStmt->bindValue(':kind', $file['kind']);
-            $fileStmt->bindValue(':fileToken', $file['fileToken'] ?: null);
-            $fileStmt->bindValue(':fileName', $file['fileName']);
-            $fileStmt->bindValue(':contentType', $file['contentType']);
-            $fileStmt->bindValue(':fileSize', $file['fileSize'], PDO::PARAM_INT);
-            $fileStmt->bindValue(':sha256', $file['sha256']);
-            $fileStmt->bindValue(':fileData', $file['data'], PDO::PARAM_LOB);
-            $fileStmt->execute();
-        }
+        savePickupFiles($pdo, $reportId, $files);
 
         $pdo->commit();
         return [
