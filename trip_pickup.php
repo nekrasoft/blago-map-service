@@ -32,6 +32,14 @@ function createTripPickupReport($pdo, $payload, $files, $submissionKey, $submiss
     if ((int) ($sheetRow['Объект'] ?? 0) !== $trips || ($sheetRow['Контрагент'] ?? '') !== $contractor) {
         throw new InvalidArgumentException('Данные ходки не совпадают с расчётной строкой');
     }
+    if (!in_array($sheetRow['Единица тарифа'] ?? '', ['', 'м³'], true)) {
+        throw new InvalidArgumentException('Некорректная единица тарифа');
+    }
+    if (($sheetRow['Единица тарифа'] ?? '') === 'м³'
+        && ($cash !== null || !is_numeric($sheetRow['Объём, м³'] ?? null)
+            || round((float) $sheetRow['Объём, м³'], 2) !== round((float) $volume, 2))) {
+        throw new InvalidArgumentException('Объём для расчёта не совпадает с отчётом');
+    }
     $pdo->beginTransaction();
     try {
         $stmt = $pdo->prepare(

@@ -31,6 +31,12 @@ foreach (['counterpartyId' => 999, 'tripsCount' => 0, 'tripVolumeM3' => -1, 'add
     try { createPickupReport($pdo, $bad, []); throw new RuntimeException('Expected validation failure: '.$field); }
     catch (InvalidArgumentException $expected) {}
 }
+foreach (['Объём, м³' => '36', 'Единица тарифа' => 'invalid'] as $field => $value) {
+    $bad = array_replace($trip, ['submissionKey' => '62345678-1234-1234-1234-123456789abc']);
+    $bad['sheetRow'] = array_replace($trip['sheetRow'], ['Единица тарифа' => 'м³', 'Объём, м³' => '60', $field => $value]);
+    try { createPickupReport($pdo, $bad, []); throw new RuntimeException('Expected tariff validation failure'); }
+    catch (InvalidArgumentException $expected) {}
+}
 $pdo->exec("CREATE TRIGGER fail_trip_file BEFORE INSERT ON bunker_pickup_files BEGIN SELECT RAISE(ABORT,'upload failed'); END;");
 $broken = array_replace($trip, ['submissionKey' => '52345678-1234-1234-1234-123456789abc']);
 try { createPickupReport($pdo, $broken, $files); throw new RuntimeException('Expected storage failure'); } catch (PDOException $expected) {}

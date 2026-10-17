@@ -31,10 +31,11 @@ function claimPickupDelivery($pdo)
 function acknowledgePickupDelivery($pdo, $body)
 {
     $sent = ($body['sent'] ?? false) === true;
+    $error = is_string($body['error'] ?? null) ? mb_substr(trim($body['error']), 0, 255) : '';
     $stmt = $pdo->prepare("UPDATE bunker_pickup_reports SET sheets_status = :status,
         sheets_next_attempt_at = CASE WHEN :sent THEN NULL ELSE DATE_ADD(NOW(), INTERVAL 1 MINUTE) END, sheets_error = :error, sheets_delivery_token = NULL
         WHERE id = :id AND sheets_delivery_token = :token AND sheets_status = 'sending'");
     $stmt->execute(['id' => (int) ($body['id'] ?? 0), 'token' => (string) ($body['token'] ?? ''),
         'status' => $sent ? 'sent' : 'retry', 'sent' => $sent ? 1 : 0,
-        'error' => $sent ? null : 'Таблица временно недоступна. Доставка будет повторена автоматически.']);
+        'error' => $sent ? null : ($error ?: 'Таблица временно недоступна. Доставка будет повторена автоматически.')]);
 }
