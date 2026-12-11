@@ -2,6 +2,7 @@
 session_start();
 header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/trip_pickup.php';
+require_once __DIR__ . '/hourly_pickup.php';
 
 $configFile = __DIR__ . '/config.php';
 $legacyDataFile = __DIR__ . '/data/bunkers.json';
@@ -1976,6 +1977,9 @@ function createPickupReport($pdo, $payload, $files)
         throw new InvalidArgumentException('Некорректная строка расчётной таблицы');
     }
     $reportType = $payload['reportType'] ?? 'bunker';
+    if ($reportType === 'hourly') {
+        return createHourlyPickupReport($pdo, $payload, $files, $submissionKey, $submissionHash, $sheetRow);
+    }
     if ($reportType === 'trip') {
         return createTripPickupReport($pdo, $payload, $files, $submissionKey, $submissionHash, $sheetRow);
     }
