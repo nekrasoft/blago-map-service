@@ -1204,6 +1204,7 @@ function ensureBunkerPickupSchema($pdo)
         'sheet_row' => 'TEXT NULL', 'sheets_status' => 'VARCHAR(20) NULL',
         'sheets_attempts' => 'INT UNSIGNED NOT NULL DEFAULT 0', 'sheets_next_attempt_at' => 'DATETIME NULL',
         'sheets_delivery_token' => 'VARCHAR(36) NULL', 'sheets_error' => 'VARCHAR(255) NULL',
+        'volume_revision' => 'INT UNSIGNED NOT NULL DEFAULT 0', 'corrected_volume_m3' => 'DECIMAL(12,2) NULL',
         'report_type' => "VARCHAR(20) NOT NULL DEFAULT 'bunker'", 'trips_count' => 'INT UNSIGNED NULL',
         'trip_volume_m3' => 'DECIMAL(12,2) NULL', 'district' => 'VARCHAR(255) NULL',
         'address' => 'VARCHAR(500) NULL', 'cash_income' => 'DECIMAL(12,2) NULL'] as $name => $definition) {

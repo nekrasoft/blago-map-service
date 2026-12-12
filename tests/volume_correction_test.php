@@ -1,0 +1,36 @@
+<?php
+require __DIR__.'/trip_pickup_test.php';
+$pdo->exec('DROP TRIGGER fail_trip_file');
+$pdo->exec("CREATE TABLE works(id INTEGER PRIMARY KEY, pickup_submission_key TEXT UNIQUE, invoice_id INT, volume NUMERIC, tariff NUMERIC, revenue NUMERIC, volume_sync_pending INT, invoice_review_required INT DEFAULT 0, invoice_review_signature TEXT, invoice_review_details TEXT, billing_unit TEXT);
+CREATE TABLE bunker_pickup_volume_corrections(report_id INT, revision INT, from_volume NUMERIC, delivered_at TEXT, UNIQUE(report_id,revision));");
+$id = $result['id'];
+$key = $trip['submissionKey'];
+$pdo->exec("INSERT INTO works VALUES(1,'$key',NULL,60,1200,72000,1,0,NULL,NULL,'м³');
+INSERT INTO bunker_pickup_volume_corrections VALUES($id,1,60,NULL);
+UPDATE bunker_pickup_reports SET volume_revision=1,corrected_volume_m3=66,sheets_status='pending',sheets_next_attempt_at='2000-01-01' WHERE id=$id;");
+$job = claimPickupDelivery($pdo)['job'];
+check($job['volumeRevision'] === 1 && $job['expectedVolume'] == 60, 'Correction revision and expected volume delivered');
+$ack = ['id' => $id, 'token' => $job['token'], 'sent' => true, 'volumeResult' => ['volume' => '66', 'tariff' => '1200', 'revenue' => '79200']];
+$bad = $ack;
+$bad['volumeResult']['revenue'] = '1';
+try { acknowledgePickupDelivery($pdo,$bad); throw new RuntimeException('Expected invalid receipt'); } catch (InvalidArgumentException $expected) {}
+check($pdo->query('SELECT volume FROM works')->fetchColumn() == 60, 'Invalid receipt cannot update work');
+acknowledgePickupDelivery($pdo,$ack);
+acknowledgePickupDelivery($pdo,$ack);
+$work = $pdo->query('SELECT * FROM works')->fetch();
+check($work['volume'] == 66 && $work['revenue'] == 79200 && !$work['volume_sync_pending'], 'Uninvoiced work updated and unlocked');
+check($pdo->query('SELECT trip_volume_m3 FROM bunker_pickup_reports WHERE id='.$id)->fetchColumn() == 60, 'Original driver volume preserved');
+check($pdo->query('SELECT delivered_at FROM bunker_pickup_volume_corrections')->fetchColumn() !== null, 'History marked delivered');
+$pdo->exec("UPDATE works SET invoice_id=7,volume_sync_pending=1;
+INSERT INTO bunker_pickup_volume_corrections VALUES($id,2,66,NULL);
+UPDATE bunker_pickup_reports SET volume_revision=2,corrected_volume_m3=70,sheets_status='pending',sheets_next_attempt_at='2000-01-01' WHERE id=$id;");
+$job = claimPickupDelivery($pdo)['job'];
+$ack['token'] = $job['token'];
+$ack['volumeResult'] = ['volume' => 70, 'tariff' => 1200, 'revenue' => 84000];
+acknowledgePickupDelivery($pdo,$ack);
+$work = $pdo->query('SELECT * FROM works')->fetch();
+check($work['volume'] == 66 && $work['revenue'] == 79200, 'Issued snapshot remains immutable');
+check($work['invoice_review_required'] == 1 && !$work['volume_sync_pending'], 'Issued correction requires review');
+$details = json_decode($work['invoice_review_details'],true);
+check($details['revenue_after'] === '84000.00' && $details['invoice_id'] == 7, 'Invoice and difference preserved');
+echo "Volume correction receipts, retries, locks and issued snapshots: OK\n";

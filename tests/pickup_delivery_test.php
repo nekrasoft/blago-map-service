@@ -34,7 +34,7 @@ INSERT INTO bunkers VALUES('b1',1,1,'Клиент','Знак','Адрес',8,100
 CREATE TABLE bunker_fill_requests(id INTEGER PRIMARY KEY, bunker_id TEXT, filled_at TEXT, executed_at TEXT, cancelled_at TEXT);
 INSERT INTO bunker_fill_requests VALUES(1,'b1','2026-10-09',NULL,NULL);
 CREATE TABLE bunker_pickup_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, submission_key TEXT UNIQUE, submission_hash TEXT,
- sheet_row TEXT, sheets_status TEXT, sheets_next_attempt_at TEXT, sheets_attempts INT DEFAULT 0, sheets_delivery_token TEXT, sheets_error TEXT,
+ volume_revision INT DEFAULT 0, corrected_volume_m3 NUMERIC, sheet_row TEXT, sheets_status TEXT, sheets_next_attempt_at TEXT, sheets_attempts INT DEFAULT 0, sheets_delivery_token TEXT, sheets_error TEXT,
  counterparty_id INT, contractor TEXT, driver_source TEXT, driver_user_id TEXT, driver_name TEXT, cleanup_status TEXT, cleanup_comment TEXT,
  waybill_required INT, waybill_missing_reason TEXT, billing_units NUMERIC, completed_at TEXT);
 CREATE TABLE bunker_pickup_items(report_id INT, request_id INT UNIQUE, bunker_id TEXT, bunker_number INT, billing_units NUMERIC, estimated_volume_m3 NUMERIC);
