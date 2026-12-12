@@ -4,7 +4,7 @@ function claimPickupDelivery($pdo)
 {
     $pdo->beginTransaction();
     try {
-        $stmt = $pdo->query("SELECT id, submission_key, sheet_row, volume_revision FROM bunker_pickup_reports
+        $stmt = $pdo->query("SELECT id, submission_key, sheet_row, volume_revision, report_type FROM bunker_pickup_reports
             WHERE sheets_status IN ('pending', 'retry', 'sending') AND sheets_next_attempt_at <= NOW()
             ORDER BY sheets_next_attempt_at, id LIMIT 1 FOR UPDATE");
         $row = $stmt->fetch();
@@ -26,7 +26,7 @@ function claimPickupDelivery($pdo)
         }
         $pdo->commit();
         return ['job' => ['id' => (int) $row['id'], 'submissionKey' => $row['submission_key'],
-            'row' => json_decode($row['sheet_row'], true), 'token' => $token, 'volumeRevision' => (int) $row['volume_revision'], 'expectedVolume' => $expectedVolume]];
+            'row' => json_decode($row['sheet_row'], true), 'token' => $token, 'volumeRevision' => (int) $row['volume_revision'], 'expectedVolume' => $expectedVolume, 'volumeOnly' => $row['report_type'] === 'bunker']];
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -67,28 +67,36 @@ function acknowledgePickupDelivery($pdo, $body)
 
 function applyPickupVolumeResult($pdo, $report, $result)
 {
-    foreach (['volume', 'tariff', 'revenue'] as $name) {
+    $volumeOnly = $report['report_type'] === 'bunker';
+    foreach ($volumeOnly ? ['volume'] : ['volume', 'tariff', 'revenue'] as $name) {
         if (!is_numeric($result[$name] ?? null) || !is_finite((float) $result[$name]) || (float) $result[$name] <= 0) {
             throw new InvalidArgumentException('Некорректный результат корректировки');
         }
     }
     $volume = round((float) $result['volume'], 2);
-    $tariff = round((float) $result['tariff'], 2);
-    $revenue = round((float) $result['revenue'], 2);
+    $tariff = round((float) ($result['tariff'] ?? 0), 2);
+    $revenue = round((float) ($result['revenue'] ?? 0), 2);
     if ($volume > 100000 || $tariff > 9999999999.99 || $revenue > 999999999999.99
-        || $volume !== round((float) $report['corrected_volume_m3'], 2) || $revenue !== round($volume * $tariff, 2)) {
+        || $volume !== round((float) $report['corrected_volume_m3'], 2) || (! $volumeOnly && $revenue !== round($volume * $tariff, 2))) {
         throw new InvalidArgumentException('Результат не совпадает с корректировкой');
     }
     $stmt = $pdo->prepare('SELECT * FROM works WHERE pickup_submission_key = :key FOR UPDATE');
     $stmt->execute(['key' => $report['submission_key']]);
     $work = $stmt->fetch();
     if (!$work) { throw new InvalidArgumentException('Не найдена работа для корректировки'); }
-    if ($work['invoice_id'] === null) {
+    if ($volumeOnly) {
+        $tariff = $work['tariff'];
+        $revenue = $work['revenue'];
+    }
+    if ($work['invoice_id'] === null && $volumeOnly) {
+        $stmt = $pdo->prepare('UPDATE works SET volume = :volume, volume_sync_pending = 0 WHERE id = :id');
+        $stmt->execute(['volume' => $volume, 'id' => $work['id']]);
+    } elseif ($work['invoice_id'] === null) {
         $stmt = $pdo->prepare('UPDATE works SET billing_unit = \'м³\', volume = :volume, tariff = :tariff, revenue = :revenue, volume_sync_pending = 0 WHERE id = :id');
         $stmt->execute(['volume' => $volume, 'tariff' => $tariff, 'revenue' => $revenue, 'id' => $work['id']]);
     } else {
-        $values = array_map(fn ($value) => number_format($value, 2, '.', ''), [$volume, $tariff, $revenue]);
-        $signature = hash('sha256', implode('|', [(string) $work['invoice_id'], ...$values]));
+        $values = array_map(fn ($value) => $value === null ? null : number_format($value, 2, '.', ''), [$volume, $tariff, $revenue]);
+        $signature = hash('sha256', implode('|', [(string) $work['invoice_id'], ...array_map(fn ($value) => $value ?? 'null', $values)]));
         $details = json_encode(['invoice_id' => $work['invoice_id'], 'volume_before' => $work['volume'],
             'volume_after' => $values[0], 'tariff_before' => $work['tariff'], 'tariff_after' => $values[1],
             'revenue_before' => $work['revenue'], 'revenue_after' => $values[2]], JSON_UNESCAPED_UNICODE);

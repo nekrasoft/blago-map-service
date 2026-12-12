@@ -1,7 +1,7 @@
 <?php
 require __DIR__.'/pickup_delivery_test.php';
 require dirname(__DIR__).'/trip_pickup.php';
-foreach (["report_type TEXT DEFAULT 'bunker'", 'trips_count INT', 'trip_volume_m3 NUMERIC', 'district TEXT', 'address TEXT', 'cash_income NUMERIC'] as $column) {
+foreach (['trips_count INT', 'trip_volume_m3 NUMERIC', 'district TEXT', 'address TEXT', 'cash_income NUMERIC'] as $column) {
     $pdo->exec('ALTER TABLE bunker_pickup_reports ADD COLUMN '.$column);
 }
 $pdo->exec("ALTER TABLE counterparties ADD COLUMN short_name TEXT;
