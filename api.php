@@ -2352,6 +2352,17 @@ if ($route === 'drivers' && $method === 'GET') {
 }
 
 // Delivery endpoints are available only to the bot's write API key.
+if ($route === 'counterparty-change/claim' && $method === 'POST') {
+    requireWriteAuth($config);
+    require_once __DIR__ . '/work_counterparty_delivery.php';
+    jsonResponse(claimWorkCounterpartyChange(getBunkersDb($legacyDataFile)));
+}
+if ($route === 'counterparty-change/ack' && $method === 'POST') {
+    requireWriteAuth($config);
+    require_once __DIR__ . '/work_counterparty_delivery.php';
+    acknowledgeWorkCounterpartyChange(getBunkersDb($legacyDataFile), getRequestBody());
+    jsonResponse(['ok' => true]);
+}
 if ($route === 'pickup-delivery/claim' && $method === 'POST') {
     requireWriteAuth($config);
     require_once __DIR__ . '/pickup_delivery.php';
