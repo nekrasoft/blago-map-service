@@ -14,12 +14,17 @@ $attachments = [...$files, $waybill];
 $result = createPickupReport($pdo, $hourly, $attachments);
 check(createPickupReport($pdo, $hourly, $attachments)['id'] === $result['id'], 'Hourly retry reuses original report');
 $row = $pdo->query("SELECT * FROM bunker_pickup_reports WHERE report_type='hourly'")->fetch();
+check(json_decode($row['sheet_row'], true)['Структура'] === 'ЮЛ - Аренда техники', 'Legacy bot reports are stored under the rental name');
 check($row['billing_units'] == 2.5 && $row['trips_count'] === null && $row['trip_volume_m3'] === null, 'Hours have no trips or volume');
 check($pdo->query('SELECT COUNT(*) FROM bunker_pickup_files WHERE report_id='.$result['id'])->fetchColumn() == 2, 'Photo and waybill saved');
 $job = claimPickupDelivery($pdo)['job'];
 check($job['id'] === $result['id'] && $job['row']['Единица тарифа'] === 'ч', 'Hours use shared queue');
 acknowledgePickupDelivery($pdo, ['id' => $job['id'], 'token' => $job['token'], 'sent' => true]);
 check(claimPickupDelivery($pdo)['job'] === null, 'Hours delivered once');
+$rental = $hourly;
+$rental['submissionKey'] = '92345678-1234-1234-1234-123456789abc';
+$rental['sheetRow']['Структура'] = 'ЮЛ - Аренда техники';
+check(createPickupReport($pdo, $rental, [])['sheetQueued'], 'Canonical rental reports are accepted');
 foreach (['0', '-1', 'NaN', '1001', '2.555', '1e2'] as $hours) {
     $bad = array_replace($hourly, ['workHours' => $hours, 'submissionKey' => '82345678-1234-1234-1234-123456789abc']);
     try { createPickupReport($pdo, $bad, []); throw new RuntimeException('Expected invalid hours'); }

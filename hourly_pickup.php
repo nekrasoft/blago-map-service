@@ -20,17 +20,19 @@ function createHourlyPickupReport($pdo, $payload, $files, $submissionKey, $submi
     $stmt->execute(['id' => $counterpartyId]);
     $counterparty = $stmt->fetch();
     if (!$counterparty || $counterparty['operation_type'] !== 'hourly_work') {
-        throw new InvalidArgumentException('Контрагент для почасовой работы не найден');
+        throw new InvalidArgumentException('Контрагент для аренды техники не найден');
     }
     $contractor = trim((string) ($counterparty['short_name'] ?: $counterparty['name']));
     if (!is_numeric($sheetRow['Объект'] ?? null) || (float) $sheetRow['Объект'] !== (float) $hours
         || ($sheetRow['Контрагент'] ?? '') !== $contractor
         || ($sheetRow['Единица тарифа'] ?? '') !== 'ч'
-        || ($sheetRow['Структура'] ?? '') !== 'ЮЛ - Почасовая работа'
+        || !in_array($sheetRow['Структура'] ?? '', ['ЮЛ - Аренда техники', 'ЮЛ - Почасовая работа'], true)
         || ($sheetRow['Операция'] ?? '') !== 'Поступление по основной деятельности'
         || !empty($sheetRow['Приход']) || !empty($payload['cashIncome'])) {
-        throw new InvalidArgumentException('Данные почасовой работы не совпадают с расчётной строкой');
+        throw new InvalidArgumentException('Данные аренды техники не совпадают с расчётной строкой');
     }
+    // Accept frozen reports from older bot sessions, but queue the current structure name.
+    $sheetRow['Структура'] = 'ЮЛ - Аренда техники';
     $pdo->beginTransaction();
     try {
         $stmt = $pdo->prepare(
