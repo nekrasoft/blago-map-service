@@ -268,13 +268,14 @@ function renderMarkers() {
     const pm = new ymaps.Placemark(
       [bunker.lat, bunker.lng],
       {
+        iconContent: bunker.number ? String(bunker.number) : 'б/н',
         balloonContentHeader: '<strong>Бункер ' + label + '</strong>',
         balloonContentBody: buildBalloonBody(bunker),
         balloonContentFooter: buildBalloonFooter(bunker),
         hintContent: 'Бункер ' + label + (bunker.contractor ? ' — ' + bunker.contractor : '') + (bunker.address ? ', ' + bunker.address : '')
       },
       {
-        preset: 'islands#dotIcon',
+        preset: 'islands#icon',
         iconColor: color,
         draggable: canManageBunkers
       }
